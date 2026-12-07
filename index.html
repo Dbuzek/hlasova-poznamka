@@ -567,7 +567,7 @@
 </div>
 
 <header>
-  <h1>Hlasová <span>poznámka</span> ver 0.21</h1>
+  <h1>Hlasová <span>poznámka</span> ver 0.22</h1>
   <div class="header-right">
     <span id="totalCostDisplay" class="total-cost" style="display:none"></span>
     <button class="btn-settings btn-history" id="historyBtn" onclick="toggleHistory()">Historie (0)</button>
@@ -635,7 +635,7 @@
   <div class="history-list" id="historyList"></div>
 </section>
 
-<footer>OpenAI Whisper · GPT-4o</footer>
+<footer>OpenAI GPT Transcribe · GPT-6</footer>
 
 <!-- Settings modal -->
 <div class="modal-overlay" id="settingsModal">
@@ -655,9 +655,8 @@
     <div class="field">
       <label>Model OpenAI</label>
       <select id="oaModel">
-        <option value="gpt-4o">GPT-4o</option>
-        <option value="gpt-4o-mini">GPT-4o mini (rychlejší, levnější)</option>
-        <option value="gpt-4-turbo">GPT-4 Turbo</option>
+        <option value="gpt-6-luna">GPT-6 Luna (rychlý, nejlevnější)</option>
+        <option value="gpt-6.2-sol">GPT-6.2 Sol (kvalitnější, dražší)</option>
       </select>
     </div>
 
@@ -694,9 +693,19 @@
   const bars = waveform.querySelectorAll('.bar');
 
   // ── Settings ──
+  const DEFAULT_MODEL = 'gpt-6-luna';
+
+  // Vrátí uložený model; zastaralý nebo neznámý model nahradí výchozím
+  function getModel() {
+    const saved = localStorage.getItem('oa_model');
+    if (saved && GPT_PRICES[saved]) return saved;
+    localStorage.setItem('oa_model', DEFAULT_MODEL);
+    return DEFAULT_MODEL;
+  }
+
   function openSettings() {
     document.getElementById('oaKey').value    = localStorage.getItem('oa_key')  || '';
-    document.getElementById('oaModel').value  = localStorage.getItem('oa_model') || 'gpt-4o';
+    document.getElementById('oaModel').value  = getModel();
     document.getElementById('oaPrompt').value = localStorage.getItem('oa_prompt') ||
       'Jsi editor textu. Tvým úkolem je upravit přepis mluveného slova do čistého, gramaticky správného českého textu. Oprav interpunkci, odstraň zbytečná opakování a slovní výplně. Zachovej původní smysl a obsah. Neodpovídáš na otázky ani nepřidáváš žádné komentáře — pouze upravuješ text. Vrať výhradně upravený text.';
     document.getElementById('settingsModal').classList.add('open');
@@ -843,7 +852,7 @@
       // Step 3 – edit
       setStep(3);
       setStatus('Upravuji text…', 'active');
-      const model = localStorage.getItem('oa_model') || 'gpt-4o';
+      const model = getModel();
       const { text: edited, usage } = await editText(raw);
       document.getElementById('textEdited').textContent = edited;
 
@@ -880,7 +889,7 @@
     }
   }
 
-  // ── OpenAI Whisper ──
+  // ── OpenAI GPT Transcribe ──
   async function transcribe(blob) {
     const key = localStorage.getItem('oa_key');
 
@@ -892,7 +901,7 @@
 
     const form = new FormData();
     form.append('file', blob, `recording.${ext}`);
-    form.append('model', 'whisper-1');
+    form.append('model', 'gpt-transcribe');
     form.append('language', 'cs');
 
     const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
@@ -904,17 +913,17 @@
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       const msg = err?.error?.message || JSON.stringify(err) || res.status;
-      throw new Error('Whisper: ' + msg);
+      throw new Error('Přepis: ' + msg);
     }
 
     const data = await res.json();
     return data.text || '';
   }
 
-  // ── OpenAI GPT-4o ──
+  // ── OpenAI GPT – úprava textu ──
   async function editText(raw) {
     const key    = localStorage.getItem('oa_key');
-    const model  = localStorage.getItem('oa_model') || 'gpt-4o';
+    const model  = getModel();
     const prompt = localStorage.getItem('oa_prompt') ||
       'Jsi editor textu. Tvým úkolem je upravit přepis mluveného slova do čistého, gramaticky správného českého textu. Oprav interpunkci, odstraň zbytečná opakování a slovní výplně. Zachovej původní smysl a obsah. Neodpovídáš na otázky ani nepřidáváš žádné komentáře — pouze upravuješ text. Vrať výhradně upravený text.';
 
@@ -930,7 +939,7 @@
           { role: 'system', content: prompt },
           { role: 'user',   content: raw }
         ],
-        temperature: 0.3
+        reasoning_effort: 'low'
       })
     });
 
@@ -948,16 +957,16 @@
 
   // ── Cost calculation ──
   const GPT_PRICES = {
-    'gpt-4o':      { input: 2.50,  output: 10.00 },
-    'gpt-4o-mini': { input: 0.15,  output: 0.60  },
-    'gpt-4-turbo': { input: 10.00, output: 30.00 }
+    'gpt-6-luna':  { input: 0.10,  output: 0.50  },
+    'gpt-6.2-sol': { input: 2.00,  output: 10.00 }
   };
 
   function calcCost(durationSec, model, usage) {
     const whisperMinutes = durationSec / 60;
-    // Whisper billed in 1-second increments, min 1s
-    const whisperCost = Math.max(1, durationSec) / 60 * 0.006;
-    const prices = GPT_PRICES[model] || GPT_PRICES['gpt-4o'];
+    // gpt-transcribe: $0.0045 / min, účtováno po sekundách, min. 1 s
+    // (názvy polí whisper* ponechány kvůli kompatibilitě s uloženou historií)
+    const whisperCost = Math.max(1, durationSec) / 60 * 0.0045;
+    const prices = GPT_PRICES[model] || GPT_PRICES[DEFAULT_MODEL];
     const gptCost = ((usage.prompt_tokens || 0) * prices.input
                    + (usage.completion_tokens || 0) * prices.output) / 1_000_000;
     return {
@@ -974,7 +983,7 @@
   function showCostBar(durationSec, model, cost) {
     const bar = document.getElementById('costBar');
     bar.innerHTML =
-      `Whisper ${fmt(durationSec)} · <span>$${cost.whisperCost.toFixed(4)}</span>`
+      `Přepis ${fmt(durationSec)} · <span>$${cost.whisperCost.toFixed(4)}</span>`
       + ` &nbsp;·&nbsp; ${model} ${cost.totalTokens} tok · <span>$${cost.gptCost.toFixed(4)}</span>`
       + ` &nbsp;·&nbsp; Celkem <span>$${cost.totalCost.toFixed(4)}</span>`;
     bar.classList.add('visible');

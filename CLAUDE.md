@@ -30,8 +30,8 @@ There is no build tool, bundler, or package manager. Deployment is serving these
 |---|---|
 | UI | Vanilla HTML5 / CSS3 / JavaScript (no frameworks) |
 | Audio capture | Web Audio API (`MediaRecorder`, `AudioContext`, `AnalyserNode`) |
-| Transcription | OpenAI Whisper API (`whisper-1`) |
-| Text editing | OpenAI Chat Completions API (`gpt-4o`, `gpt-4o-mini`, `gpt-4-turbo`) |
+| Transcription | OpenAI Speech-to-Text API (`gpt-transcribe`) |
+| Text editing | OpenAI Chat Completions API (`gpt-6-luna` default, `gpt-6.2-sol`) |
 | Persistence | Browser `localStorage` |
 | Offline support | Service Worker (cache-first for static assets) |
 
@@ -47,13 +47,13 @@ The application is self-contained in `index.html`. The JavaScript is organised w
 |---|---|
 | State | Global mutable variables (`mediaRecorder`, `audioChunks`, `isRecording`, etc.) |
 | Waveform bars | 28 animated `<div>` bars for real-time audio visualisation |
-| Settings | `openSettings()` / `saveSettings()` – localStorage-backed config modal |
+| Settings | `getModel()` (falls back to `DEFAULT_MODEL` for retired models), `openSettings()` / `saveSettings()` – localStorage-backed config modal |
 | UI helpers | Step indicator, status messages, error display |
 | Waveform animation | `drawWave()` loop using `AnalyserNode` frequency data |
 | Record toggle | `toggleRecord()` / `startRecording()` / `stopRecording()` |
 | Process audio | Orchestrates transcription → edit → display pipeline |
-| OpenAI Whisper | `transcribe(blob)` – sends audio to Whisper, returns raw text |
-| OpenAI GPT-4o | `editText(raw)` – sends raw transcript to chat completions, returns polished text |
+| OpenAI GPT Transcribe | `transcribe(blob)` – sends audio to `gpt-transcribe`, returns raw text |
+| OpenAI GPT – úprava textu | `editText(raw)` – sends raw transcript to chat completions (`reasoning_effort: 'low'`), returns polished text |
 | Cost calculation | `calcCost()` – computes USD cost from token/minute usage |
 | History storage | `saveToHistory(entry)` / `loadHistory()` – localStorage JSON array (max 50) |
 | History UI | `renderHistory()` – renders history panel with copy/delete actions |
@@ -68,8 +68,8 @@ The application is self-contained in `index.html`. The JavaScript is organised w
 ## Core User Workflow
 
 1. **Record** – User clicks the microphone button; `startRecording()` captures audio via `MediaRecorder` with a live waveform visualisation and running timer.
-2. **Transcribe** – `stopRecording()` triggers `transcribe(blob)` which POSTs the audio blob to `https://api.openai.com/v1/audio/transcriptions` (Whisper, language `cs`).
-3. **Edit** – Raw transcript is sent to `editText(raw)` which calls `gpt-4o` (or the user-selected model) with a configurable system prompt to polish the text.
+2. **Transcribe** – `stopRecording()` triggers `transcribe(blob)` which POSTs the audio blob to `https://api.openai.com/v1/audio/transcriptions` (`gpt-transcribe`, language `cs`).
+3. **Edit** – Raw transcript is sent to `editText(raw)` which calls `gpt-6-luna` (or the user-selected model) with a configurable system prompt to polish the text.
 4. **Display** – The result card shows both the edited and raw text in tabs, auto-copies to clipboard, updates cost, and saves to history.
 
 ---
@@ -126,13 +126,11 @@ Token/minute costs are hardcoded in `calcCost()`:
 
 | Service | Rate |
 |---|---|
-| Whisper | $0.006 / minute |
-| GPT-4o input | $2.50 / 1M tokens |
-| GPT-4o output | $10.00 / 1M tokens |
-| GPT-4o mini input | $0.15 / 1M tokens |
-| GPT-4o mini output | $0.60 / 1M tokens |
-| GPT-4 Turbo input | $10.00 / 1M tokens |
-| GPT-4 Turbo output | $30.00 / 1M tokens |
+| gpt-transcribe | $0.0045 / minute |
+| GPT-6 Luna input | $0.10 / 1M tokens |
+| GPT-6 Luna output | $0.50 / 1M tokens |
+| GPT-6.2 Sol input | $2.00 / 1M tokens |
+| GPT-6.2 Sol output | $10.00 / 1M tokens |
 
 These rates should be updated when OpenAI pricing changes.
 
@@ -140,7 +138,7 @@ These rates should be updated when OpenAI pricing changes.
 
 ## Service Worker
 
-`sw.js` caches static assets under the key `hlasova-poznamka-v2`:
+`sw.js` caches static assets under the key `hlasova-poznamka-v3`:
 
 - **Cache-first** for: `index.html`, `sw.js`, `manifest.json`, `icon-192.png`, `icon-512.png`
 - **Network-only** for: all `https://api.openai.com/` requests
