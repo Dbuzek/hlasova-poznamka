@@ -1,4 +1,4 @@
-const CACHE = 'hlasova-poznamka-v2';
+const CACHE = 'hlasova-poznamka-v3';
 const ASSETS = [
   '/hlasova-poznamka/',
   '/hlasova-poznamka/index.html',
